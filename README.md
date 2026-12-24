@@ -1,16 +1,23 @@
 # CricketScore Pro
 
-A professional, easy-to-use cricket live scoring web app. Create a match, pick the
-playing XIs, select the opening batters and bowler, then score ball by ball with big
-buttons — the score, overs, run rates, partnership, scorecards, commentary and result
-all update automatically.
+A professional, easy-to-use cricket live scoring web app. Create a match, type the
+opening batters' and bowler's names, then score ball by ball with big buttons — the
+score, overs, run rates, partnership, scorecards, commentary and result all update
+automatically. There is no playing XI to enter upfront: each new batter's name is
+typed when someone gets out, and each new bowler's name when the bowler changes.
 
 ## Features
 
 - **Dashboard** — total / live / completed / upcoming match counts, live matches,
   upcoming fixtures and recent results.
 - **Create match** — team names and colours, format (T10 / T20 / ODI / Test / Custom),
-  overs per innings, venue, date, toss winner and decision, playing XI for both teams.
+  overs per innings, venue, date, toss winner and decision. No player names are asked
+  for here.
+- **Names as players come in** — type the two openers and the opening bowler when an
+  innings starts; when a batter gets out, type the new batter's name in the wicket
+  dialog; when the bowler changes, type the new bowler's name (previous bowlers are
+  offered as quick-pick chips, and typing a previous bowler's name reuses their
+  figures). An innings ends at the standard 10 wickets.
 - **Free-hit rule per match** — turn free hits **ON** or **OFF** when creating a match,
   and change it any time in match Settings:
   - *ON:* a no-ball gives a free hit on the next ball. Only a run out can dismiss the
@@ -29,8 +36,8 @@ all update automatically.
   - Live current run rate, required run rate, runs needed, partnership, this-over and
     last-balls strips, and a ball-by-ball commentary feed.
 - **Scorecards** — batting (runs, balls, 4s, 6s, strike rate, dismissal, striker
-  marked), bowling (overs, maidens, runs, wickets, economy, extras), extras breakdown
-  and yet-to-bat list, for both innings.
+  marked) for everyone who has batted, bowling (overs, maidens, runs, wickets,
+  economy, extras) and extras breakdown, for both innings.
 - **Match history** — search and filter by status, open any match, delete matches.
 - **Players** — add, edit and delete player profiles (team and role), with batting and
   bowling statistics aggregated automatically from scored matches.

@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  DISMISSALS, FORMATS, createMatch, startInnings, chooseBowler, applyBall,
+  DISMISSALS, FORMATS, MAX_WICKETS, createMatch, startInnings, chooseBowler, applyBall,
   undo, setFreeHit, setMotm, manualCorrection, currentInnings, teamOf,
-  otherSide, oversText, runRate, requiredRate, yetToBat,
+  otherSide, oversText, runRate, requiredRate,
 } from "../lib/engine";
 
 const MATCH_KEY = "cricketscore-pro-matches";
@@ -152,7 +152,7 @@ function Dashboard({ matches, open, create }) {
     <>
       <section className="hero">
         <h1>Live cricket scoring, made simple.</h1>
-        <p>Create a match, pick your playing XIs, then score ball by ball with big easy buttons. Scores, scorecards, commentary and results update automatically.</p>
+        <p>Create a match, type the openers' and bowler's names, then score ball by ball with big easy buttons. New batters and bowlers are named as they come in — no playing XI needed upfront.</p>
         <div className="mt"><button className="btn" onClick={create}>＋ Create New Match</button></div>
       </section>
 
@@ -226,28 +226,21 @@ function History({ matches, open, onDelete }) {
   );
 }
 
-const defaultXI = (prefix) => Array.from({ length: 11 }, (_, i) => `${prefix} Player ${i + 1}`).join("\n");
-const parseXI = (text) => [...new Set(text.split("\n").map((s) => s.trim()).filter(Boolean))];
-
 function CreateMatch({ onCreate }) {
   const [form, setForm] = useState({
     teamA: "", teamB: "", colorA: "#059669", colorB: "#2563eb",
     format: "T20", overs: 20, venue: "", date: new Date().toISOString().slice(0, 10),
     tossWinner: "A", tossDecision: "bat", freeHit: true,
-    xiA: defaultXI("A"), xiB: defaultXI("B"),
   });
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   function submit() {
-    const playersA = parseXI(form.xiA);
-    const playersB = parseXI(form.xiB);
     if (!form.teamA.trim() || !form.teamB.trim()) return setError("Please enter both team names.");
-    if (playersA.length < 2 || playersB.length < 2) return setError("Each team needs at least 2 players (one per line).");
     if (!Number(form.overs) || Number(form.overs) < 1) return setError("Overs must be at least 1.");
     onCreate(createMatch({
-      teamA: { name: form.teamA.trim(), color: form.colorA, players: playersA },
-      teamB: { name: form.teamB.trim(), color: form.colorB, players: playersB },
+      teamA: { name: form.teamA.trim(), color: form.colorA },
+      teamB: { name: form.teamB.trim(), color: form.colorB },
       format: form.format, overs: Number(form.overs), venue: form.venue.trim(),
       date: form.date, tossWinner: form.tossWinner, tossDecision: form.tossDecision,
       freeHit: form.freeHit,
@@ -300,16 +293,7 @@ function CreateMatch({ onCreate }) {
           </div>
         </div>
 
-        <div className="form-grid mt">
-          <div className="field">
-            <label>{form.teamA || "Team A"} playing XI — one player per line, in batting order</label>
-            <textarea rows="11" value={form.xiA} onChange={(e) => set("xiA", e.target.value)} />
-          </div>
-          <div className="field">
-            <label>{form.teamB || "Team B"} playing XI — one player per line, in batting order</label>
-            <textarea rows="11" value={form.xiB} onChange={(e) => set("xiB", e.target.value)} />
-          </div>
-        </div>
+        <p className="muted small mt">No playing XI needed — you will type the openers' and opening bowler's names when the innings starts, each new batter's name when someone gets out, and each new bowler's name when the bowler changes.</p>
 
         {error && <p style={{ color: "#fca5a5", fontWeight: 700 }}>{error}</p>}
         <div className="mt"><button className="btn" onClick={submit}>Create Match →</button></div>
@@ -378,7 +362,7 @@ function Players({ players, setPlayers, matches, showToast }) {
           <button className="btn" onClick={save}>{editingId ? "Save changes" : "Add player"}</button>
           {editingId && <button className="btn secondary" onClick={() => { setEditingId(null); setForm({ name: "", team: "", role: "Batter" }); }}>Cancel</button>}
         </div>
-        <p className="muted small">Tip: use the same player name in a match's playing XI and their match statistics will appear here automatically.</p>
+        <p className="muted small">Tip: type a player's name the same way when they bat or bowl in a match and their match statistics will appear here automatically.</p>
       </div>
 
       <div className="card">
@@ -423,10 +407,20 @@ function InningsSetup({ match, update, showToast }) {
   const battingSide = isSecond ? otherSide(match.innings[0].batting) : match.battingFirst;
   const battingTeam = teamOf(match, battingSide);
   const bowlingTeam = teamOf(match, otherSide(battingSide));
-  const [striker, setStriker] = useState(battingTeam.players[0]);
-  const [nonStriker, setNonStriker] = useState(battingTeam.players[1]);
-  const [bowler, setBowler] = useState(bowlingTeam.players[0]);
+  const [striker, setStriker] = useState("");
+  const [nonStriker, setNonStriker] = useState("");
+  const [bowler, setBowler] = useState("");
+  const [error, setError] = useState("");
   const target = isSecond ? match.innings[0].score + 1 : null;
+
+  function submit() {
+    const s = striker.trim(), ns = nonStriker.trim(), b = bowler.trim();
+    if (!s || !ns) return setError("Please type both opening batters' names.");
+    if (s.toLowerCase() === ns.toLowerCase()) return setError("Striker and non-striker must be different players.");
+    if (!b) return setError("Please type the opening bowler's name.");
+    update(startInnings(match, s, ns, b));
+    showToast("Innings started");
+  }
 
   return (
     <div className="card mt">
@@ -434,30 +428,23 @@ function InningsSetup({ match, update, showToast }) {
       <p className="muted">
         {teamOf(match, match.tossWinner).name} won the toss and chose to {match.tossDecision === "bat" ? "bat" : "bowl"} first.
         {" "}<strong>{battingTeam.name}</strong> to bat{target ? <> — target <strong>{target}</strong></> : ""}.
+        {" "}Just type the names of the players coming in now.
       </p>
       <div className="form-grid">
-        <div className="field"><label>Opening striker</label>
-          <select value={striker} onChange={(e) => setStriker(e.target.value)}>
-            {battingTeam.players.map((p) => <option key={p}>{p}</option>)}
-          </select>
+        <div className="field"><label>Opening striker ({battingTeam.name})</label>
+          <input value={striker} onChange={(e) => setStriker(e.target.value)} placeholder="Type opener's name" autoFocus />
         </div>
-        <div className="field"><label>Non-striker</label>
-          <select value={nonStriker} onChange={(e) => setNonStriker(e.target.value)}>
-            {battingTeam.players.map((p) => <option key={p}>{p}</option>)}
-          </select>
+        <div className="field"><label>Non-striker ({battingTeam.name})</label>
+          <input value={nonStriker} onChange={(e) => setNonStriker(e.target.value)} placeholder="Type opener's name" />
         </div>
         <div className="field"><label>Opening bowler ({bowlingTeam.name})</label>
-          <select value={bowler} onChange={(e) => setBowler(e.target.value)}>
-            {bowlingTeam.players.map((p) => <option key={p}>{p}</option>)}
-          </select>
+          <input value={bowler} onChange={(e) => setBowler(e.target.value)} placeholder="Type bowler's name"
+            onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
         </div>
       </div>
+      {error && <p style={{ color: "#fca5a5", fontWeight: 700 }}>{error}</p>}
       <div className="mt">
-        <button className="btn" disabled={striker === nonStriker}
-          onClick={() => { update(startInnings(match, striker, nonStriker, bowler)); showToast("Innings started"); }}>
-          ▶ Start innings
-        </button>
-        {striker === nonStriker && <span className="muted small" style={{ marginLeft: 10 }}>Striker and non-striker must be different players.</span>}
+        <button className="btn" onClick={submit}>▶ Start innings</button>
       </div>
     </div>
   );
@@ -466,8 +453,8 @@ function InningsSetup({ match, update, showToast }) {
 function Scorecard({ match, inn, title }) {
   const battingTeam = teamOf(match, inn.batting);
   const bowlingTeam = teamOf(match, inn.bowling);
-  const batted = battingTeam.players.filter((p) => inn.battingStats[p]?.batted);
-  const yet = yetToBat(match, inn);
+  // Only batters who have come in are known; future batters are named later.
+  const batted = Object.entries(inn.battingStats).filter(([, st]) => st.batted).map(([name]) => name);
   const bowlers = Object.entries(inn.bowlingStats).filter(([, s]) => s.legalBalls || s.runs || s.extras);
   return (
     <div className="card mt">
@@ -492,7 +479,6 @@ function Scorecard({ match, inn, title }) {
       </table></div>
       <p className="muted small">
         Extras: {inn.extras.total} (wd {inn.extras.wide}, nb {inn.extras.noball}, b {inn.extras.bye}, lb {inn.extras.legbye}, pen {inn.extras.penalty})
-        {yet.length > 0 && <> · Yet to bat: {yet.join(", ")}</>}
       </p>
       <h3 className="mt">{bowlingTeam.name} bowling</h3>
       <div className="table-scroll"><table>
@@ -526,7 +512,13 @@ function ResultSummary({ match, update }) {
       }
     });
   });
-  const allPlayers = [...match.teamA.players, ...match.teamB.players];
+  const allPlayers = [...new Set([
+    ...match.innings.flatMap((inn) => [
+      ...Object.entries(inn.battingStats).filter(([, st]) => st.batted).map(([name]) => name),
+      ...Object.keys(inn.bowlingStats),
+    ]),
+    ...(match.motm ? [match.motm] : []),
+  ])];
   return (
     <div className="card mt">
       {match.result
@@ -558,13 +550,31 @@ function WicketModal({ match, inn, onSubmit, onClose }) {
   const [dismissed, setDismissed] = useState(inn.striker);
   const [runs, setRuns] = useState(0);
   const [fielder, setFielder] = useState("");
-  const yet = yetToBat(match, inn);
-  const [nextBatter, setNextBatter] = useState(yet[0] || "");
+  const [nextBatter, setNextBatter] = useState("");
+  const [error, setError] = useState("");
 
-  const maxWickets = teamOf(match, inn.batting).players.length - 1;
-  const allOut = inn.wickets + 1 >= maxWickets;
+  const allOut = inn.wickets + 1 >= MAX_WICKETS;
   const oversEnd = delivery === "legal" && inn.legalBalls + 1 >= match.overs * 6;
-  const needNext = !allOut && !oversEnd;
+  const teamRuns = delivery === "legal" ? runs : 1 + runs;
+  const targetReached = inn.target && inn.score + teamRuns >= inn.target;
+  const needNext = !allOut && !oversEnd && !targetReached;
+
+  function submit() {
+    const next = nextBatter.trim();
+    if (needNext) {
+      if (!next) return setError("Please type the new batter's name.");
+      const lower = next.toLowerCase();
+      const alreadyOut = Object.entries(inn.battingStats)
+        .some(([name, st]) => st.out && name.toLowerCase() === lower);
+      if (alreadyOut || lower === (dismissal === "Run Out" ? dismissed : inn.striker).toLowerCase()) {
+        return setError(`${next} is already out — type the new batter coming in.`);
+      }
+      if (lower === inn.striker.toLowerCase() || lower === inn.nonStriker.toLowerCase()) {
+        return setError(`${next} is already batting — type the new batter coming in.`);
+      }
+    }
+    onSubmit({ type: "wicket", delivery, dismissal, dismissed: dismissal === "Run Out" ? dismissed : inn.striker, runs, nextBatter: needNext ? next : "", fielder: fielder.trim() });
+  }
 
   let allowed = DISMISSALS;
   if (freeHit || delivery === "noball") allowed = ["Run Out"];
@@ -610,16 +620,16 @@ function WicketModal({ match, inn, onSubmit, onClose }) {
           ))}
         </div>
         {needNext && (
-          <div className="field"><label>Next batter</label>
-            <select value={nextBatter} onChange={(e) => setNextBatter(e.target.value)}>
-              {yet.map((p) => <option key={p}>{p}</option>)}
-            </select>
+          <div className="field"><label>New batter coming in — type their name</label>
+            <input value={nextBatter} onChange={(e) => setNextBatter(e.target.value)}
+              placeholder="Type new batter's name" autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
           </div>
         )}
         {allOut && <p className="muted">That is the last wicket — innings will end.</p>}
+        {error && <p style={{ color: "#fca5a5", fontWeight: 700 }}>{error}</p>}
         <div className="row mt">
-          <button className="btn danger" disabled={needNext && !nextBatter}
-            onClick={() => onSubmit({ type: "wicket", delivery, dismissal, dismissed: dismissal === "Run Out" ? dismissed : inn.striker, runs, nextBatter: needNext ? nextBatter : "", fielder: fielder.trim() })}>
+          <button className="btn danger" onClick={submit}>
             Confirm wicket
           </button>
           <button className="btn secondary" onClick={onClose}>Cancel</button>
@@ -759,17 +769,24 @@ function MatchView({ match, update, onDelete, showToast }) {
 
           {playing && !publicView && inn.needBowler && (
             <div className="card mb">
-              <h3>Over complete — choose the next bowler</h3>
+              <h3>Over complete — who bowls next?</h3>
               <div className="row">
                 <div style={{ flex: "1 1 220px" }}>
-                  <select value={newBowler} onChange={(e) => setNewBowler(e.target.value)}>
-                    <option value="">Select bowler…</option>
-                    {bowlingTeam.players.filter((p) => p !== inn.previousBowler).map((p) => <option key={p}>{p}</option>)}
-                  </select>
+                  <input value={newBowler} onChange={(e) => setNewBowler(e.target.value)}
+                    placeholder={`Type new bowler's name (${bowlingTeam.name})`} autoFocus
+                    onKeyDown={(e) => { if (e.key === "Enter" && newBowler.trim()) { update(chooseBowler(match, newBowler)); setNewBowler(""); } }} />
                 </div>
-                <button className="btn" disabled={!newBowler} onClick={() => { update(chooseBowler(match, newBowler)); setNewBowler(""); }}>Start over</button>
+                <button className="btn" disabled={!newBowler.trim()} onClick={() => { update(chooseBowler(match, newBowler)); setNewBowler(""); }}>Start over</button>
                 <button className="btn secondary" onClick={() => update(chooseBowler(match, inn.previousBowler))}>Same bowler again ({inn.previousBowler})</button>
               </div>
+              {Object.keys(inn.bowlingStats).filter((name) => name !== inn.previousBowler).length > 0 && (
+                <div className="choice-row mt">
+                  <span className="muted small" style={{ alignSelf: "center" }}>Bowled earlier:</span>
+                  {Object.keys(inn.bowlingStats).filter((name) => name !== inn.previousBowler).map((name) => (
+                    <button key={name} className={newBowler === name ? "selected" : ""} onClick={() => setNewBowler(name)}>{name}</button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -824,7 +841,7 @@ function MatchView({ match, update, onDelete, showToast }) {
       )}
 
       {tab === "live" && match.status === "upcoming" && (
-        <div className="card mt empty">Match has not started yet. Pick the opening batters and bowler above to begin.</div>
+        <div className="card mt empty">Match has not started yet. Type the opening batters and bowler above to begin.</div>
       )}
 
       {tab === "scorecard" && (
